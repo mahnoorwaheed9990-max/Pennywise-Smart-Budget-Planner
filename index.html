@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pennywise — Smart Budget Planner</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="/"><span class="brand-icon">P</span> pennywise<span class="brand-dot">.</span></a>
+  <div class="top-right"><span class="status-dot"></span> Personal finance dashboard</div>
+</header>
+<main class="shell">
+  <section class="welcome">
+    <div><div class="eyebrow">YOUR MONEY, IN FOCUS</div><h1>Good money habits<br><em>start here.</em></h1><p>Track spending, set monthly limits, and get a simple forecast of where your money is heading.</p></div>
+    <form class="month-select" method="GET"><label for="month">VIEW MONTH</label><input id="month" type="month" name="month" value="{{ data.month }}"><button type="submit">View</button></form>
+  </section>
+
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% if messages %}{% for category, message in messages %}<div class="flash {{ category }}">{{ message }}</div>{% endfor %}{% endif %}
+  {% endwith %}
+
+  <section class="stats">
+    <article class="stat-card dark"><div class="stat-label">TOTAL BALANCE <span>↗</span></div><div class="stat-value">Rs {{ "{:,.0f}".format(data.balance) }}</div><div class="stat-foot">Income minus expenses this month</div><div class="decor-circle"></div></article>
+    <article class="stat-card"><div class="stat-label">TOTAL INCOME <span class="icon-green">＋</span></div><div class="stat-value">Rs {{ "{:,.0f}".format(data.income) }}</div><div class="stat-foot">Money received this month</div></article>
+    <article class="stat-card"><div class="stat-label">TOTAL SPENDING <span class="icon-orange">↗</span></div><div class="stat-value">Rs {{ "{:,.0f}".format(data.expenses) }}</div><div class="stat-foot">Money spent this month</div></article>
+    <article class="stat-card forecast"><div class="stat-label">MONTH-END FORECAST <span>✦</span></div><div class="stat-value">Rs {{ "{:,.0f}".format(data.forecast) }}</div><div class="stat-foot">{{ data.forecast_status }} · {{ data.forecast_note }}</div></article>
+  </section>
+
+  <section class="main-grid">
+    <div class="panel">
+      <div class="panel-head"><div><div class="eyebrow">CASH FLOW</div><h2>Income vs. spending</h2></div><span class="subtle-tag">Last 6 months</span></div>
+      <div class="chart-wrap"><canvas id="trendChart"></canvas></div>
+    </div>
+    <div class="panel">
+      <div class="panel-head"><div><div class="eyebrow">SPENDING BREAKDOWN</div><h2>Where it goes</h2></div></div>
+      {% if data.categories %}
+      <div class="donut-wrap"><canvas id="categoryChart"></canvas></div>
+      <div class="legend-list" id="categoryLegend"></div>
+      {% else %}
+      <div class="empty-state"><div class="empty-icon">◌</div><b>No expenses yet</b><span>Add an expense to see your spending breakdown.</span></div>
+      {% endif %}
+    </div>
+  </section>
+
+  <section class="lower-grid">
+    <div class="panel">
+      <div class="panel-head"><div><div class="eyebrow">BUDGET CONTROL</div><h2>Monthly category budgets</h2></div></div>
+      <form class="inline-form" action="{{ url_for('set_budget') }}" method="POST">
+        <input type="hidden" name="month" value="{{ data.month }}">
+        <select name="category" aria-label="Budget category">{% for category in categories %}<option>{{ category }}</option>{% endfor %}</select>
+        <input type="number" name="amount" min="1" step="0.01" placeholder="Budget in Rs" required>
+        <button class="small-btn" type="submit">Save budget</button>
+      </form>
+      {% if data.budget_items %}
+        {% for item in data.budget_items %}
+        <div class="budget-item">
+          <div class="budget-line"><b>{{ item.category }}</b><span>Rs {{ "{:,.0f}".format(item.spent) }} <small>/ Rs {{ "{:,.0f}".format(item.budget) }}</small></span></div>
+          <div class="progress"><span class="{{ 'over' if item.over else '' }}" style="width:{{ item.percent }}%"></span></div>
+          <div class="budget-foot"><span>{{ item.percent }}% used</span><span class="{{ 'warning' if item.over else '' }}">{% if item.over %}Rs {{ "{:,.0f}".format(-item.remaining) }} over{% else %}Rs {{ "{:,.0f}".format(item.remaining) }} left{% endif %}</span></div>
+        </div>
+        {% endfor %}
+      {% else %}
+        <div class="empty-state compact"><b>No budgets set</b><span>Set a category limit to keep your spending on track.</span></div>
+      {% endif %}
+    </div>
+
+    <div class="panel add-panel">
+      <div class="panel-head"><div><div class="eyebrow">QUICK ENTRY</div><h2>Add a transaction</h2></div><span class="plus-badge">＋</span></div>
+      <form action="{{ url_for('add_transaction') }}" method="POST" class="transaction-form">
+        <div class="type-switch"><label><input type="radio" name="kind" value="expense" checked><span>− Expense</span></label><label><input type="radio" name="kind" value="income"><span>＋ Income</span></label></div>
+        <label class="field-label">AMOUNT (PKR)<input type="number" name="amount" min="0.01" step="0.01" placeholder="e.g. 2500" required></label>
+        <label class="field-label">CATEGORY<select name="category">{% for category in categories %}<option>{{ category }}</option>{% endfor %}</select></label>
+        <label class="field-label">DATE<input type="date" name="txn_date" value="{{ today }}" required></label>
+        <label class="field-label">NOTE <span class="optional">OPTIONAL</span><input type="text" name="note" maxlength="120" placeholder="What was it for?"></label>
+        <button class="primary-btn" type="submit">Add transaction <span>→</span></button>
+      </form>
+    </div>
+  </section>
+
+  <section class="panel transactions-panel">
+    <div class="panel-head"><div><div class="eyebrow">RECENT ACTIVITY</div><h2>Transactions</h2></div><span class="subtle-tag">{{ data.transactions|length }} records</span></div>
+    {% if data.transactions %}
+    <div class="table-scroll"><table><thead><tr><th>DETAIL</th><th>CATEGORY</th><th>DATE</th><th>AMOUNT</th><th></th></tr></thead><tbody>
+    {% for t in data.transactions %}
+    <tr><td><div class="transaction-name"><span class="transaction-symbol {{ t.kind }}">{{ '＋' if t.kind == 'income' else '−' }}</span><div><b>{{ t.note or t.category }}</b><small>{{ t.kind|capitalize }}</small></div></div></td><td>{{ t.category }}</td><td>{{ t.txn_date }}</td><td class="{{ 'positive' if t.kind == 'income' else 'negative' }}">{{ '+' if t.kind == 'income' else '−' }} Rs {{ "{:,.2f}".format(t.amount) }}</td><td><form method="POST" action="{{ url_for('delete_transaction', transaction_id=t.id) }}" onsubmit="return confirm('Delete this transaction?')"><button class="delete-btn" title="Delete">×</button></form></td></tr>
+    {% endfor %}
+    </tbody></table></div>
+    {% else %}<div class="empty-state compact"><b>Your activity will appear here</b><span>Add your first income or expense using the form above.</span></div>{% endif %}
+  </section>
+
+  <footer><b>pennywise.</b> <span>Plan today. Feel confident tomorrow.</span><small>Forecasts are estimates based on recorded spending, not financial advice.</small></footer>
+</main>
+<script>
+const historyData = {{ data.history|tojson }};
+const categoryData = {{ data.categories|tojson }};
+const labels = historyData.map(x => x.month);
+const moneyFmt = v => 'Rs ' + Number(v).toLocaleString();
+new Chart(document.getElementById('trendChart'), {
+  type:'bar',
+  data:{labels,datasets:[
+    {label:'Income',data:historyData.map(x=>x.income),backgroundColor:'#2b936e',borderRadius:5},
+    {label:'Expenses',data:historyData.map(x=>x.expenses),backgroundColor:'#f0a36c',borderRadius:5}
+  ]},
+  options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{position:'bottom',labels:{usePointStyle:true,boxWidth:7,font:{family:'DM Sans',size:11}}},tooltip:{callbacks:{label:c=>c.dataset.label+': '+moneyFmt(c.raw)}}},scales:{x:{grid:{display:false},ticks:{font:{size:10}}},y:{beginAtZero:true,grid:{color:'#edf1ee'},ticks:{callback:v=>'Rs '+Number(v).toLocaleString(),font:{size:10}}}}}
+});
+if(categoryData.length){
+ const palette=['#247a5a','#eaa06a','#6d91bd','#c1a3d8','#d5c16b','#77b9b1','#d77c83','#9ba8a1'];
+ new Chart(document.getElementById('categoryChart'),{type:'doughnut',data:{labels:categoryData.map(x=>x.category),datasets:[{data:categoryData.map(x=>x.total),backgroundColor:palette,borderWidth:0,hoverOffset:5}]},options:{cutout:'70%',plugins:{legend:{display:false}}}});
+ document.getElementById('categoryLegend').innerHTML=categoryData.map((x,i)=>`<div><span><i style="background:${palette[i%palette.length]}"></i>${x.category}</span><b>${moneyFmt(x.total)}</b></div>`).join('');
+}
+</script>
+</body></html>
